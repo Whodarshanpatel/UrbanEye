@@ -1,6 +1,5 @@
 """
 Vehicle Detection Module - Urban Eye
-Supports single video (run_detection) and multi-video 2x2 grid (run_detection_multi).
 """
 
 import os
@@ -25,9 +24,9 @@ from config import (
 from traffic_signal.signal_calculator import SignalCalculator
 
 
-# ──────────────────────────────────────────────────────────────────────────────
+# ==============================================================================
 # ROI selection
-# ──────────────────────────────────────────────────────────────────────────────
+# ==============================================================================
 
 roi_points = []
 
@@ -62,9 +61,9 @@ def select_roi(frame, display_w, display_h):
 
         cv2.imshow(win, img)
         key = cv2.waitKey(30) & 0xFF
-        if key == 13:    # ENTER — confirm
+        if key == 13:    # ENTER - confirm
             break
-        elif key == 27:  # ESC — skip ROI
+        elif key == 27:  # ESC   - skip ROI
             roi_points.clear()
             break
 
@@ -82,16 +81,11 @@ def select_roi(frame, display_w, display_h):
 def is_inside_roi(cx, cy, roi_polygon):
     return cv2.pointPolygonTest(roi_polygon, (float(cx), float(cy)), False) >= 0
 
-
-# ──────────────────────────────────────────────────────────────────────────────
-# Pretty-print helpers
-# ──────────────────────────────────────────────────────────────────────────────
-
-# Fixed box width used everywhere — wide enough for long filenames
-W = 66
-INNER = W - 2           # content width between the border chars
-BAR_AREA = INNER - 28   # space available for █ bars (label=14, count=8, 2 spaces)
-BAR_MAX  = BAR_AREA     # max bars = available space
+W     = 66       
+INNER = W - 2       
+_LABEL_W = 14
+_COUNT_W = 8
+_BAR_W   = INNER - 2 - _LABEL_W - _COUNT_W - 2  
 
 
 def _trunc(s, maxlen):
@@ -99,104 +93,147 @@ def _trunc(s, maxlen):
 
 
 def _bar(count):
-    """Scale a bar so that large counts still fit inside the box."""
     if count <= 0:
         return ""
-    filled = max(1, min(count, BAR_MAX))
-    return "█" * filled
+    return "#" * max(1, min(count, _BAR_W))
+
+
+def _mid(double=False):
+    c = "=" if double else "-"
+    return "+" + c * INNER + "+"
+
+
+def _title_row(text):
+    """Centred title inside the box. text must be plain ASCII."""
+    return "|" + text.center(INNER) + "|"
+
+
+def _plain_row(text):
+    """Left-aligned plain text row, truncated to fit."""
+    return "|  " + _trunc(text, INNER - 2).ljust(INNER - 2) + "|"
 
 
 def _data_row(label, count, show_bar=True):
+    """Fixed-layout row: label | count | bar."""
     bar = _bar(count) if show_bar else ""
-    return f"║  {label:<14}{count:>8}  {bar:<{BAR_AREA}}║"
+    return (
+        "|  "
+        + label.ljust(_LABEL_W)
+        + str(count).rjust(_COUNT_W)
+        + "  "
+        + bar.ljust(_BAR_W)
+        + "|"
+    )
 
+
+# --- Single-stream summary ---
 
 def _print_summary_single(source, unique_counts, unique_total):
-    """Final detection summary — single stream."""
-    name = _trunc(os.path.basename(source), INNER - 14)
+    name = _trunc(os.path.basename(source), INNER - 12)
     print()
-    print("╔" + "═" * INNER + "╗")
-    print(f"║{'  DETECTION SUMMARY':^{INNER}}║")
-    print("╠" + "═" * INNER + "╣")
-    print(f"║  Source : {name:<{INNER - 12}}║")
-    print("╟" + "─" * INNER + "╢")
-    print(f"║  {'Vehicle':<14}{'Count':>8}  {'':>{BAR_AREA}}║")
-    print("╟" + "─" * INNER + "╢")
+    print(_mid(double=True))
+    print(_title_row("  DETECTION SUMMARY"))
+    print(_mid(double=True))
+    print(_plain_row(f"Source : {name}"))
+    print(_mid())
+    print("|  " + "Vehicle".ljust(_LABEL_W) + "Count".rjust(_COUNT_W)
+          + "  " + "".ljust(_BAR_W) + "|")
+    print(_mid())
     for vname, count in unique_counts.items():
         print(_data_row(vname, count))
-    print("╟" + "─" * INNER + "╢")
+    print(_mid())
     print(_data_row("TOTAL", unique_total, show_bar=False))
-    print("╚" + "═" * INNER + "╝")
+    print(_mid(double=True))
     print()
 
+
+# --- Multi-stream signal table (printed every PRINT_INTERVAL seconds) ---
 
 def _print_signal_table_multi(active_states):
     """
-    Print the 'ALL CAMERAS' signal table.
-    Called only from the main thread every PRINT_INTERVAL seconds.
+    One table covering all cameras. Called only from the main thread.
+    No emoji, no Unicode padding - pure ASCII so column widths are exact.
     """
+    # Column widths inside the box (must sum to INNER):
+    # "  " + Cam(7) + Vehicles(10) + Density(10) + GreenTime(11) + "  " + Breakdown(rest)
+    _CAM_W  = 7
+    _VEH_W  = 10
+    _DEN_W  = 10
+    _GT_W   = 11
+    _BD_W   = INNER - 2 - _CAM_W - _VEH_W - _DEN_W - _GT_W - 2
+
+    def _sig_row(cam, veh, den, gt, bd):
+        return (
+            "|  "
+            + str(cam).ljust(_CAM_W)
+            + str(veh).rjust(_VEH_W)
+            + str(den).rjust(_DEN_W)
+            + str(gt).rjust(_GT_W)
+            + "  "
+            + _trunc(str(bd), _BD_W).ljust(_BD_W)
+            + "|"
+        )
+
     print()
-    print("┌" + "─" * INNER + "┐")
-    print(f"│{'  \U0001f6a6  SIGNAL UPDATE — ALL CAMERAS':^{INNER}}│")
-    print("├" + "─" * INNER + "┤")
-    # Column header — fixed widths: Cam=8 Vehicles=10 Density=11 GreenTime=11 Breakdown=rest
-    BD_W = INNER - 44   # width for breakdown column
-    print(f"│  {'Cam':<8}{'Vehicles':>10}{'Density':>11}{'Green Time':>11}  {'Breakdown':<{BD_W}}│")
-    print("├" + "─" * INNER + "┤")
+    print(_mid())
+    print(_title_row("  SIGNAL UPDATE - ALL CAMERAS"))
+    print(_mid())
+    print(_sig_row("Cam", "Vehicles", "Density", "Green Time", "Breakdown"))
+    print(_mid())
     for st in active_states:
         total, density, green_time = st.signal_calc.get_signal_data(st.live_counts)
-        bd = " ".join(f"{k[0]}:{v}" for k, v in st.live_counts.items() if v > 0) or "—"
-        bd = _trunc(bd, BD_W)
-        gt_str = f"{green_time}s"
-        cam_label = f"Cam {st.idx + 1}"
-        print(f"│  {cam_label:<8}{total:>10}{density:>11}{gt_str:>11}  {bd:<{BD_W}}│")
-    print("└" + "─" * INNER + "┘")
+        bd = " ".join(f"{k[0]}:{v}" for k, v in st.live_counts.items() if v > 0) or "-"
+        print(_sig_row(f"Cam {st.idx + 1}", total, density, f"{green_time}s", bd))
+    print(_mid())
 
+
+# --- Multi-stream final summary ---
 
 def _print_summary_multi(active_states):
-    """Final detection summary — one section per camera + combined totals."""
     all_totals  = {name: 0 for name in TARGET_CLASSES.values()}
     grand_total = 0
 
     print()
-    print("╔" + "═" * INNER + "╗")
-    print(f"║{'  DETECTION SUMMARY — ALL CAMERAS':^{INNER}}║")
+    print(_mid(double=True))
+    print(_title_row("  DETECTION SUMMARY - ALL CAMERAS"))
 
-    for i, st in enumerate(active_states):
-        name = _trunc(os.path.basename(st.source), INNER - 16)
-        cam_line = f"  Camera {st.idx + 1}  ·  {name}"
+    for st in active_states:
+        name     = _trunc(os.path.basename(st.source), INNER - 18)
+        cam_line = f"Camera {st.idx + 1}  |  {name}"
 
-        print("╠" + "═" * INNER + "╣")
-        print(f"║{cam_line:<{INNER}}║")
-        print("╟" + "─" * INNER + "╢")
-        print(f"║  {'Vehicle':<14}{'Count':>8}  {'':>{BAR_AREA}}║")
-        print("╟" + "─" * INNER + "╢")
+        print(_mid(double=True))
+        print(_plain_row(cam_line))
+        print(_mid())
+        print("|  " + "Vehicle".ljust(_LABEL_W) + "Count".rjust(_COUNT_W)
+              + "  " + "".ljust(_BAR_W) + "|")
+        print(_mid())
 
         for vname, count in st.unique_counts.items():
             print(_data_row(vname, count))
             all_totals[vname] += count
 
         grand_total += st.unique_total
-        print("╟" + "─" * INNER + "╢")
+        print(_mid())
         print(_data_row("TOTAL", st.unique_total, show_bar=False))
 
-    # Combined totals
-    print("╠" + "═" * INNER + "╣")
-    print(f"║{'  COMBINED TOTAL — ALL CAMERAS':^{INNER}}║")
-    print("╟" + "─" * INNER + "╢")
-    print(f"║  {'Vehicle':<14}{'Count':>8}  {'':>{BAR_AREA}}║")
-    print("╟" + "─" * INNER + "╢")
+    # Combined section
+    print(_mid(double=True))
+    print(_title_row("  COMBINED TOTAL - ALL CAMERAS"))
+    print(_mid())
+    print("|  " + "Vehicle".ljust(_LABEL_W) + "Count".rjust(_COUNT_W)
+          + "  " + "".ljust(_BAR_W) + "|")
+    print(_mid())
     for vname, count in all_totals.items():
         print(_data_row(vname, count))
-    print("╟" + "─" * INNER + "╢")
+    print(_mid())
     print(_data_row("GRAND TOTAL", grand_total, show_bar=False))
-    print("╚" + "═" * INNER + "╝")
+    print(_mid(double=True))
     print()
 
 
-# ──────────────────────────────────────────────────────────────────────────────
+# ==============================================================================
 # Single-stream detection (original behaviour, unchanged)
-# ──────────────────────────────────────────────────────────────────────────────
+# ==============================================================================
 
 def run_detection(source):
     """Run vehicle detection and tracking on a single video source."""
@@ -208,10 +245,9 @@ def run_detection(source):
         print(f"[ERROR] Cannot open video source: {source}")
         sys.exit(1)
 
-    orig_w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
-    orig_h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-    scale     = DISPLAY_WIDTH / orig_w
-    display_h = int(orig_h * scale)
+    orig_w    = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+    orig_h    = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    display_h = int(orig_h * (DISPLAY_WIDTH / orig_w))
 
     ret, first_frame = cap.read()
     if not ret:
@@ -228,7 +264,9 @@ def run_detection(source):
     track_majority  = {}
     unique_counts   = {name: 0 for name in TARGET_CLASSES.values()}
     unique_total    = 0
-    signal_calc     = SignalCalculator(silent=False)   # prints every PRINT_INTERVAL s
+    signal_calc     = SignalCalculator(silent=False)
+    font_scale      = min(0.8, max(0.35, (orig_w / 1280) * 0.4))
+    thickness       = max(1, int(round(font_scale * 2)))
 
     while True:
         ret, frame = cap.read()
@@ -247,8 +285,6 @@ def run_detection(source):
         )
 
         live_counts = {name: 0 for name in TARGET_CLASSES.values()}
-        font_scale  = min(0.8, max(0.35, (orig_w / 1280) * 0.4))
-        thickness   = max(1, int(round(font_scale * 2)))
 
         for result in results:
             boxes = result.boxes
@@ -270,8 +306,9 @@ def run_detection(source):
                     continue
 
                 track_class_history[track_id][raw_label] += 1
-                voted_label   = max(track_class_history[track_id], key=track_class_history[track_id].get)
-                voted_cls_id  = next(k for k, v in TARGET_CLASSES.items() if v == voted_label)
+                voted_label  = max(track_class_history[track_id],
+                                   key=track_class_history[track_id].get)
+                voted_cls_id = next(k for k, v in TARGET_CLASSES.items() if v == voted_label)
 
                 prev_label = track_majority.get(track_id)
                 if prev_label is None:
@@ -293,10 +330,7 @@ def run_detection(source):
                 cv2.putText(frame, text, (x1, y1 - 5),
                             cv2.FONT_HERSHEY_SIMPLEX, font_scale, (0, 0, 0), thickness, cv2.LINE_AA)
 
-        frame_str = " | ".join(f"{k}: {v}" for k, v in live_counts.items())
-        print(f"\r[LIVE] {frame_str} | Unique: {unique_total}    ", end="", flush=True)
-
-        signal_calc.update(live_counts)   # prints signal box every PRINT_INTERVAL s
+        signal_calc.update(live_counts)
 
         if roi_polygon is not None:
             cv2.polylines(frame, [roi_polygon], True, (0, 255, 0), 2)
@@ -313,9 +347,9 @@ def run_detection(source):
     _print_summary_single(source, unique_counts, unique_total)
 
 
-# ──────────────────────────────────────────────────────────────────────────────
-# Multi-stream detection — 4 videos, 2×2 grid
-# ──────────────────────────────────────────────────────────────────────────────
+# ==============================================================================
+# Multi-stream detection - 4 videos, 2x2 grid
+# ==============================================================================
 
 CELL_W = 640
 CELL_H = 360
@@ -343,7 +377,7 @@ class _StreamState:
         self.unique_total   = 0
         self.live_counts    = {name: 0 for name in TARGET_CLASSES.values()}
 
-        # silent=True → worker thread NEVER prints; main thread owns all output
+        # silent=True: worker thread never prints; main thread owns all output
         self.signal_calc = SignalCalculator(silent=True)
 
         self.latest_frame = np.zeros((CELL_H, CELL_W, 3), dtype=np.uint8)
@@ -352,7 +386,7 @@ class _StreamState:
 
 
 def _stream_worker(state: _StreamState, stop_event: threading.Event):
-    """Worker thread: detection + tracking for one stream. No printing allowed."""
+    """Worker thread: detection + tracking. Never prints anything."""
     font_scale = min(0.8, max(0.35, (state.orig_w / 1280) * 0.4))
     thickness  = max(1, int(round(font_scale * 2)))
 
@@ -419,8 +453,7 @@ def _stream_worker(state: _StreamState, stop_event: threading.Event):
                             cv2.FONT_HERSHEY_SIMPLEX, font_scale, (0, 0, 0), thickness, cv2.LINE_AA)
 
         state.live_counts = live_counts
-        # update internal timer only — silent=True means no printing
-        state.signal_calc.update(live_counts)
+        state.signal_calc.update(live_counts)  # silent=True, just ticks the timer
 
         if state.roi_polygon is not None:
             cv2.polylines(frame, [state.roi_polygon], True, (0, 255, 0), 2)
@@ -434,7 +467,7 @@ def _stream_worker(state: _StreamState, stop_event: threading.Event):
 
 
 def _build_grid(states):
-    """Stitch 4 cell frames into a 2×2 grid."""
+    """Stitch 4 cell frames into a 2x2 grid."""
     cells = []
     for st in states:
         with st.frame_lock:
@@ -446,26 +479,24 @@ def _build_grid(states):
 
 def run_detection_multi(sources):
     """
-    Run vehicle detection on 2–4 video sources simultaneously.
-    Phase 1 — ROI selection: each video fullscreen, one by one.
-    Phase 2 — Detection:     parallel worker threads, one per stream.
-    Phase 3 — Display:       main thread shows live 2×2 grid + signal table.
+    Run vehicle detection on 2-4 video sources simultaneously.
     """
     n = len(sources)
     if n < 1 or n > 4:
-        print(f"[ERROR] Expected 2–4 video paths, but received {n}: {sources}")
+        print(f"[ERROR] Expected 2-4 video paths, but received {n}: {sources}")
         print("        TIP: Wrap paths containing spaces in double-quotes.")
         sys.exit(1)
 
-    # Pad to exactly 4 cells by repeating the last real source
+    # Pad to exactly 4 cells
     padded = list(sources)
     while len(padded) < 4:
         padded.append(padded[-1])
 
     print(f"  Device: {'GPU (' + torch.cuda.get_device_name(0) + ')' if DEVICE == 0 else 'CPU'}")
-    print(f"  {n} video(s) — 2×2 grid mode\n")
+    print(f"  {n} video(s) - 2x2 grid mode")
+    print()
 
-    # ── Phase 1: Sequential fullscreen ROI selection ──────────────────────────
+    # -- Phase 1: Sequential fullscreen ROI selection --------------------------
     rois = []
     for idx in range(n):
         src = padded[idx]
@@ -485,7 +516,8 @@ def run_detection_multi(sources):
             sys.exit(1)
 
         print(f"[ROI] Camera {idx + 1} of {n}: {src}")
-        print("      Left-click: add point | Right-click: undo | ENTER: confirm | ESC: skip\n")
+        print("      Left-click: add point | Right-click: undo | ENTER: confirm | ESC: skip")
+        print()
 
         banner = first_frame.copy()
         cv2.putText(banner,
@@ -494,13 +526,13 @@ def run_detection_multi(sources):
 
         roi = select_roi(banner, DISPLAY_WIDTH, display_h)
         rois.append(roi)
-        print(f"      Camera {idx + 1} ROI {'set' if roi is not None else 'skipped (full frame)'}\n")
+        print(f"      Camera {idx + 1} ROI: {'set' if roi is not None else 'skipped (full frame)'}")
+        print()
 
-    # Duplicate last ROI for any padded cells
     while len(rois) < 4:
         rois.append(rois[-1])
 
-    # ── Phase 2: Init states & launch threads ─────────────────────────────────
+    # -- Phase 2: Init states & launch threads ---------------------------------
     states = [_StreamState(idx, padded[idx], rois[idx]) for idx in range(4)]
 
     stop_event = threading.Event()
@@ -511,34 +543,29 @@ def run_detection_multi(sources):
     for t in threads:
         t.start()
 
-    # ── Phase 3: Main thread — grid display + signal table ────────────────────
+    # -- Phase 3: Main thread - grid display + signal table --------------------
     grid_title = "Urban Eye - Live 2x2 Grid  (Q to quit)"
     cv2.namedWindow(grid_title, cv2.WINDOW_NORMAL)
     cv2.resizeWindow(grid_title, CELL_W * 2, CELL_H * 2)
 
     last_signal_print = time.time()
+    summary_printed   = False
 
     try:
         while True:
             cv2.imshow(grid_title, _build_grid(states))
 
-            parts = [f"Cam{st.idx+1}:{sum(st.live_counts.values())}v"
-                     for st in states[:n]]
-            print(f"\r[LIVE] {' | '.join(parts)}    ", end="", flush=True)
-
-            # Signal table — main thread only, every PRINT_INTERVAL seconds
+            # Signal table every PRINT_INTERVAL seconds — no [LIVE] lines
             now = time.time()
             if now - last_signal_print >= PRINT_INTERVAL:
                 last_signal_print = now
-                print()   # newline after the \r LIVE line
                 _print_signal_table_multi(states[:n])
 
             if cv2.waitKey(1) & 0xFF == ord("q"):
                 break
 
-            # Stop when all *real* streams (not padded duplicates) are done
             if all(states[i].done for i in range(n)):
-                print("\n[INFO] All streams finished.")
+                print("[INFO] All streams finished.")
                 break
 
     finally:
@@ -549,13 +576,15 @@ def run_detection_multi(sources):
             st.cap.release()
         cv2.destroyAllWindows()
 
-    # ── Final summary — only the n real streams ────────────────────────────────
-    _print_summary_multi(states[:n])
+        # Guard: prints exactly once even if loop exits via multiple paths
+        if not summary_printed:
+            summary_printed = True
+            _print_summary_multi(states[:n])
 
 
-# ──────────────────────────────────────────────────────────────────────────────
+# ==============================================================================
 # Direct script entry
-# ──────────────────────────────────────────────────────────────────────────────
+# ==============================================================================
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:

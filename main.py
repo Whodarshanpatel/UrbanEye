@@ -1,6 +1,5 @@
 """
 Urban Eye — Vision-Based Automated Traffic Optimization
-Entry point for vehicle detection.
 
 Usage:
   Single video : python main.py <video_path>
@@ -14,9 +13,6 @@ from detection.vehicle_detection import run_detection, run_detection_multi
 def main():
     if len(sys.argv) < 2:
         print("Usage: python main.py <video_path> [video2 video3 video4]")
-        print("Examples:")
-        print('  python main.py "videos\\traffic.mp4"')
-        print('  python main.py "videos\\cam1.mp4" "videos\\cam2.mp4" "videos\\cam3.mp4" "videos\\cam4.mp4"')
         print("NOTE: Wrap any path that contains spaces in double-quotes.")
         sys.exit(1)
 

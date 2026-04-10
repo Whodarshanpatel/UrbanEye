@@ -59,8 +59,8 @@ PCU_WEIGHTS = {
 
 # ─── Signal Timing Parameters ────────────────────────────────────
 # GreenTime = T_BASE + (K × Density)
-T_BASE = 0            # Base green time (seconds)
+T_BASE = 2            # Base green time (seconds)
 K      = 1.5          # Extra seconds per PCU density unit
-MIN_GREEN_TIME = 2    # seconds
+MIN_GREEN_TIME = 0    # seconds
 MAX_GREEN_TIME = 90   # seconds
 PRINT_INTERVAL = 3    # Signal output interval (seconds)
