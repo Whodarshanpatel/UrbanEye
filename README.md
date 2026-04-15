@@ -19,7 +19,7 @@ Green time is only counted when at least one vehicle is present. If a lane has z
 - Per-track majority-vote label smoothing to reduce class flicker
 - Single-stream and multi-stream (2×2 grid) modes
 - Configurable confidence thresholds, PCU weights, colors, and timing via `config.py`
-- Clean ASCII signal table printed every `PRINT_INTERVAL` seconds
+- Clean signal table printed every `PRINT_INTERVAL` seconds
 - Full detection summary printed at end of session
 
 ## Signal Timing Formula

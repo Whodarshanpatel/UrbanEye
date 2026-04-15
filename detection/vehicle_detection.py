@@ -147,15 +147,13 @@ def _print_summary_single(source, unique_counts, unique_total):
     print()
 
 
-# --- Multi-stream signal table (printed every PRINT_INTERVAL seconds) ---
+# --- Multi-stream signal table ---
 
 def _print_signal_table_multi(active_states):
     """
     One table covering all cameras. Called only from the main thread.
     No emoji, no Unicode padding - pure ASCII so column widths are exact.
     """
-    # Column widths inside the box (must sum to INNER):
-    # "  " + Cam(7) + Vehicles(10) + Density(10) + GreenTime(11) + "  " + Breakdown(rest)
     _CAM_W  = 7
     _VEH_W  = 10
     _DEN_W  = 10
@@ -232,7 +230,7 @@ def _print_summary_multi(active_states):
 
 
 # ==============================================================================
-# Single-stream detection (original behaviour, unchanged)
+# Single-stream detection 
 # ==============================================================================
 
 def run_detection(source):
@@ -580,11 +578,6 @@ def run_detection_multi(sources):
         if not summary_printed:
             summary_printed = True
             _print_summary_multi(states[:n])
-
-
-# ==============================================================================
-# Direct script entry
-# ==============================================================================
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:
